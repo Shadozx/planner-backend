@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: planner_db
+    environment:
+      POSTGRES_USER: planner_user
+      POSTGRES_PASSWORD: planner_pass
+      POSTGRES_DB: planner
+    ports:
+      # 5433 on the host: 5432 is already taken by finance_app's database
+      - "5433:5432"
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/, so mount the parent
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U planner_user -d planner"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:

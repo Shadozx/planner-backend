@@ -1,0 +1,41 @@
+from collections.abc import AsyncIterator, Iterator
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import get_settings
+from app.main import app as main_app
+
+TEST_ENV = {
+    "POSTGRES_USER": "test_user",
+    "POSTGRES_PASSWORD": "test_pass",
+    "POSTGRES_SERVER": "localhost",
+    "POSTGRES_PORT": "5432",
+    "POSTGRES_DB": "test_db",
+    "SECRET_KEY": "test-secret-key",
+    "DEBUG": "false",
+}
+
+
+@pytest.fixture(autouse=True)
+def test_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # Environment variables take priority over .env, so tests never depend on a local .env
+    for name, value in TEST_ENV.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    return main_app
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    # Unhandled exceptions must come back as 500 responses, not be re-raised into the test
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
