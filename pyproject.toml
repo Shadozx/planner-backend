@@ -58,6 +58,10 @@ extend-immutable-calls = [
 [tool.ruff.lint.per-file-ignores]
 "alembic/env.py" = ["F401"]  # models are imported for Base.metadata registration, not for use
 
+[tool.ruff.lint.isort]
+# The local alembic/ folder makes ruff treat the installed package as first-party
+known-third-party = ["alembic"]
+
 [tool.mypy]
 python_version = "3.14"
 files = ["app"]
