@@ -1,0 +1,47 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the run for the older one pointless
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # No later step needs git credentials, so the token is not left behind for the
+        # dependencies and tests that run after checkout
+        with:
+          persist-credentials: false
+
+      # The Python version is not set here: uv reads it from .python-version
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.0"
+
+      # --locked fails when uv.lock no longer matches pyproject.toml
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Format check (ruff)
+        run: uv run ruff format --check .
+
+      - name: Type check (mypy)
+        run: uv run mypy
+
+      # Integration tests start Postgres through testcontainers; the runner has Docker
+      - name: Run tests
+        run: uv run pytest
