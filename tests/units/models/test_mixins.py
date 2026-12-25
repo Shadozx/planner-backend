@@ -25,24 +25,21 @@ def generate_id() -> uuid.UUID:
     return ID_COLUMN.default.arg(None)
 
 
-def test_id_is_uuid_primary_key() -> None:
-    assert isinstance(ID_COLUMN.type, Uuid)
-    assert ID_COLUMN.primary_key
+class TestUUIDPrimaryKeyMixin:
+    def test_uuid_primary_key_mixin_id_mapped_as_uuid_primary_key(self) -> None:
+        assert isinstance(ID_COLUMN.type, Uuid)
+        assert ID_COLUMN.primary_key
 
+    def test_uuid_primary_key_mixin_id_has_no_server_default(self) -> None:
+        assert ID_COLUMN.server_default is None
 
-def test_id_has_no_server_default() -> None:
-    assert ID_COLUMN.server_default is None
+    def test_uuid_primary_key_mixin_id_not_given_defaults_to_uuid7(self) -> None:
+        assert generate_id().version == UUID_VERSION
 
+    def test_uuid_primary_key_mixin_id_default_called_twice_returns_different_values(self) -> None:
+        assert generate_id() != generate_id()
 
-def test_generated_id_is_uuid7() -> None:
-    assert generate_id().version == UUID_VERSION
+    def test_uuid_primary_key_mixin_id_given_accepted(self) -> None:
+        client_id = uuid.uuid7()
 
-
-def test_generated_ids_are_unique() -> None:
-    assert generate_id() != generate_id()
-
-
-def test_id_passed_to_constructor_is_kept() -> None:
-    client_id = uuid.uuid7()
-
-    assert SampleModel(id=client_id).id == client_id
+        assert SampleModel(id=client_id).id == client_id

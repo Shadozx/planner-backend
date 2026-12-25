@@ -42,66 +42,75 @@ def app() -> FastAPI:
     return app
 
 
-async def test_app_exception_returns_problem_json(client: AsyncClient) -> None:
-    response = await client.get("/raise-not-found")
+class TestAppExceptionHandler:
+    async def test_app_exception_handler_returns_problem_json(self, client: AsyncClient) -> None:
+        response = await client.get("/raise-not-found")
 
-    assert response.status_code == 404
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json() == {
-        "status": 404,
-        "code": ErrorCode.NOT_FOUND,
-        "detail": NOT_FOUND_MESSAGE,
-    }
+        assert response.status_code == 404
+        assert response.headers["content-type"] == PROBLEM_JSON
+        assert response.json() == {
+            "status": 404,
+            "code": ErrorCode.NOT_FOUND,
+            "detail": NOT_FOUND_MESSAGE,
+        }
 
+    async def test_app_exception_handler_validation_exception_returns_field_errors(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/raise-field-error")
 
-async def test_app_exception_returns_field_errors(client: AsyncClient) -> None:
-    response = await client.get("/raise-field-error")
-
-    assert response.status_code == 422
-    assert response.json()["errors"] == [
-        {"loc": list(FIELD_ERROR.loc), "code": FIELD_ERROR.code, "detail": FIELD_ERROR.detail}
-    ]
-
-
-async def test_request_validation_error_returns_problem_json(client: AsyncClient) -> None:
-    response = await client.post("/validate-body", json={})
-
-    assert response.status_code == 422
-    body = response.json()
-    assert body["code"] == ErrorCode.VALIDATION_FAILED
-    assert body["errors"][0]["loc"] == ["body", "title"]
-    assert body["errors"][0]["code"] == "missing"
+        assert response.status_code == 422
+        assert response.json()["errors"] == [
+            {"loc": list(FIELD_ERROR.loc), "code": FIELD_ERROR.code, "detail": FIELD_ERROR.detail}
+        ]
 
 
-async def test_unknown_route_returns_not_found_code(client: AsyncClient) -> None:
-    response = await client.get("/no-such-route")
+class TestRequestValidationHandler:
+    async def test_request_validation_handler_missing_field_returns_field_error(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.post("/validate-body", json={})
 
-    assert response.status_code == 404
-    assert response.json()["code"] == ErrorCode.NOT_FOUND
-
-
-async def test_wrong_method_returns_method_not_allowed_code(client: AsyncClient) -> None:
-    response = await client.delete("/raise-not-found")
-
-    assert response.status_code == 405
-    assert response.json()["code"] == ErrorCode.METHOD_NOT_ALLOWED
-
-
-async def test_unhandled_exception_hides_details(client: AsyncClient) -> None:
-    response = await client.get("/raise-unhandled")
-
-    assert response.status_code == 500
-    assert response.json()["code"] == ErrorCode.INTERNAL_ERROR
-    assert UNHANDLED_MESSAGE not in response.text
+        assert response.status_code == 422
+        body = response.json()
+        assert body["code"] == ErrorCode.VALIDATION_FAILED
+        assert body["errors"][0]["loc"] == ["body", "title"]
+        assert body["errors"][0]["code"] == "missing"
 
 
-async def test_unhandled_exception_shows_details_in_debug(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DEBUG", "true")
-    get_settings.cache_clear()
+class TestHttpExceptionHandler:
+    async def test_http_exception_handler_unknown_route_returns_not_found_code(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/no-such-route")
 
-    response = await client.get("/raise-unhandled")
+        assert response.status_code == 404
+        assert response.json()["code"] == ErrorCode.NOT_FOUND
 
-    assert response.status_code == 500
-    assert UNHANDLED_MESSAGE in response.json()["detail"]
+    async def test_http_exception_handler_wrong_method_returns_method_not_allowed_code(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.delete("/raise-not-found")
+
+        assert response.status_code == 405
+        assert response.json()["code"] == ErrorCode.METHOD_NOT_ALLOWED
+
+
+class TestGlobalExceptionHandler:
+    async def test_global_exception_handler_hides_details(self, client: AsyncClient) -> None:
+        response = await client.get("/raise-unhandled")
+
+        assert response.status_code == 500
+        assert response.json()["code"] == ErrorCode.INTERNAL_ERROR
+        assert UNHANDLED_MESSAGE not in response.text
+
+    async def test_global_exception_handler_debug_shows_details(
+        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEBUG", "true")
+        get_settings.cache_clear()
+
+        response = await client.get("/raise-unhandled")
+
+        assert response.status_code == 500
+        assert UNHANDLED_MESSAGE in response.json()["detail"]

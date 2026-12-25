@@ -52,34 +52,39 @@ def tasks_ddl(tasks: Table) -> str:
     return str(CreateTable(tasks).compile(dialect=POSTGRES))
 
 
-def test_base_uses_naming_convention() -> None:
-    assert Base.metadata.naming_convention == NAMING_CONVENTION
+class TestBase:
+    def test_base_metadata_uses_naming_convention(self) -> None:
+        assert Base.metadata.naming_convention == NAMING_CONVENTION
 
 
-def test_primary_key_name(tasks_ddl: str) -> None:
-    assert f"CONSTRAINT {PRIMARY_KEY_NAME} PRIMARY KEY" in tasks_ddl
+class TestNamingConvention:
+    def test_naming_convention_primary_key_named_after_table(self, tasks_ddl: str) -> None:
+        assert f"CONSTRAINT {PRIMARY_KEY_NAME} PRIMARY KEY" in tasks_ddl
 
+    def test_naming_convention_foreign_key_named_after_column_and_referred_table(
+        self, tasks_ddl: str
+    ) -> None:
+        assert f"CONSTRAINT {FOREIGN_KEY_NAME} FOREIGN KEY" in tasks_ddl
 
-def test_foreign_key_name(tasks_ddl: str) -> None:
-    assert f"CONSTRAINT {FOREIGN_KEY_NAME} FOREIGN KEY" in tasks_ddl
+    def test_naming_convention_unique_constraint_named_after_every_column(
+        self, tasks_ddl: str
+    ) -> None:
+        assert f"CONSTRAINT {UNIQUE_NAME} UNIQUE" in tasks_ddl
 
+    def test_naming_convention_check_constraint_named_after_given_name(
+        self, tasks_ddl: str
+    ) -> None:
+        assert f"CONSTRAINT {CHECK_NAME} CHECK" in tasks_ddl
 
-def test_unique_name_contains_every_column(tasks_ddl: str) -> None:
-    assert f"CONSTRAINT {UNIQUE_NAME} UNIQUE" in tasks_ddl
+    def test_naming_convention_index_named_after_column(self, tasks: Table) -> None:
+        [index] = tasks.indexes
 
+        index_ddl = str(CreateIndex(index).compile(dialect=POSTGRES))
 
-def test_check_name(tasks_ddl: str) -> None:
-    assert f"CONSTRAINT {CHECK_NAME} CHECK" in tasks_ddl
+        assert f"CREATE INDEX {INDEX_NAME} ON" in index_ddl
 
-
-def test_index_name(tasks: Table) -> None:
-    [index] = tasks.indexes
-
-    index_ddl = str(CreateIndex(index).compile(dialect=POSTGRES))
-
-    assert f"CREATE INDEX {INDEX_NAME} ON" in index_ddl
-
-
-def test_check_without_name_is_rejected(metadata: MetaData) -> None:
-    with pytest.raises(InvalidRequestError, match="constraint is explicitly named"):
-        Table("tasks", metadata, Column("priority", Integer), CheckConstraint(PRIORITY_CHECK))
+    def test_naming_convention_check_constraint_without_name_raises_invalid_request_error(
+        self, metadata: MetaData
+    ) -> None:
+        with pytest.raises(InvalidRequestError, match="constraint is explicitly named"):
+            Table("tasks", metadata, Column("priority", Integer), CheckConstraint(PRIORITY_CHECK))
