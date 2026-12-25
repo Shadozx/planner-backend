@@ -11,8 +11,8 @@ dependencies = [
     "alembic~=1.20.0",
     "pydantic[email]~=2.14.0",
     "pydantic-settings~=2.15.0",
-    "argon2-cffi~=25.1.0",
-    "pyjwt~=2.15.1",
+    # Brings Argon2 and PyJWT at the versions it is tested with, so they are not pinned here
+    "sessionwarden[sqlalchemy]~=0.2.1",
     "structlog~=26.1.0",
     # zoneinfo has no system tz database on Windows
     "tzdata>=2026.5",
@@ -33,6 +33,10 @@ dev = [
 [tool.uv]
 # An application, not a library: install dependencies only, do not build the project.
 package = false
+
+[tool.uv.sources]
+# The tag and the version required above change together; uv.lock keeps the tag's commit
+sessionwarden = { git = "https://github.com/Shadozx/sessionwarden", tag = "v0.2.1" }
 
 [tool.ruff]
 line-length = 100
@@ -67,6 +71,12 @@ python_version = "3.14"
 files = ["app"]
 strict = true
 plugins = ["pydantic.mypy"]
+
+# sessionwarden ships no py.typed marker yet, but its source is fully annotated: read the types
+# from the source instead of treating every import as Any. Goes away once the marker is shipped.
+[[tool.mypy.overrides]]
+module = ["sessionwarden", "sessionwarden.*"]
+follow_untyped_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

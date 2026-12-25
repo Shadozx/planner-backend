@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.v1 import health
+from app.core.auth import build_auth_config, create_password_hasher
 from app.core.config import get_settings
 from app.core.database import create_engine, create_session_factory
 from app.core.exception_handlers import register_exception_handlers
@@ -12,11 +13,25 @@ from app.core.exception_handlers import register_exception_handlers
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Settings are read at startup, not at import, so importing this module needs no .env
-    engine = create_engine(get_settings())
+    settings = get_settings()
+    # Built first: a weak or repeated key stops the start before anything is opened
+    app.state.auth_config = build_auth_config(settings)
+
+    engine = create_engine(settings)
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
-    yield
-    await engine.dispose()
+
+    password_hasher = create_password_hasher(settings)
+    app.state.password_hasher = password_hasher
+
+    try:
+        yield
+    finally:
+        try:
+            # Waits for the hashes already running and fails the ones still in the queue
+            password_hasher.shutdown()
+        finally:
+            await engine.dispose()
 
 
 # FastAPI(debug=...) is not passed on purpose: in debug mode Starlette answers 500s with

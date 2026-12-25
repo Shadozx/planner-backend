@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -14,7 +14,24 @@ class Settings(BaseSettings):
     postgres_port: int
     postgres_db: str
 
+    # The four keys of sessionwarden. AuthConfig checks them when the app starts: at least 32
+    # characters each and no two alike. The rules are not repeated here, so they cannot drift.
     secret_key: SecretStr
+    refresh_hmac_key: SecretStr
+    refresh_secret_key: SecretStr
+    email_fingerprint_key: SecretStr
+
+    jwt_issuer: str = "planner-api"
+    jwt_audience: str = "planner-api"
+
+    access_token_expire_minutes: int = Field(15, gt=0)
+    session_idle_days: int = Field(30, gt=0)
+    session_max_days: int = Field(90, gt=0)
+    refresh_token_reuse_grace_seconds: int = Field(30, ge=0)
+
+    # Argon2 runs in a worker pool: this many hashes at once, this many more waiting
+    password_hash_concurrency: int = Field(2, gt=0)
+    password_hash_max_queue: int = Field(20, ge=0)
 
     debug: bool = False
 

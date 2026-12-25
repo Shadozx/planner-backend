@@ -1,0 +1,109 @@
+import asyncio
+from datetime import timedelta
+
+import pytest
+from sessionwarden import AuthServiceBusy
+
+from app.core.auth import build_auth_config, create_password_hasher
+from app.core.config import Settings
+
+ACCESS_KEY = "unit-access-token-key-0123456789abcdef"
+REFRESH_HMAC_KEY = "unit-refresh-hmac-key-0123456789abcdef"
+REFRESH_SECRET_KEY = "unit-refresh-secret-key-0123456789abcdef"
+EMAIL_FINGERPRINT_KEY = "unit-email-fingerprint-key-0123456789abcdef"
+SHORT_KEY = "too-short"
+
+KEYS = {
+    "secret_key": ACCESS_KEY,
+    "refresh_hmac_key": REFRESH_HMAC_KEY,
+    "refresh_secret_key": REFRESH_SECRET_KEY,
+    "email_fingerprint_key": EMAIL_FINGERPRINT_KEY,
+}
+
+ISSUER = "planner-test-issuer"
+AUDIENCE = "planner-test-audience"
+ACCESS_TOKEN_MINUTES = 5
+SESSION_IDLE_DAYS = 7
+SESSION_MAX_DAYS = 14
+REUSE_GRACE_SECONDS = 10
+
+PASSWORD = "correct horse battery staple"
+SINGLE_WORKER = 1
+NO_QUEUE = 0
+
+
+def make_settings(**overrides: object) -> Settings:
+    # The database fields come from the environment the root conftest sets
+    return Settings(**(KEYS | overrides))
+
+
+def test_auth_config_takes_keys_from_settings() -> None:
+    config = build_auth_config(make_settings())
+
+    assert config.secret_key == ACCESS_KEY
+    assert config.refresh_hmac_key == REFRESH_HMAC_KEY
+    assert config.refresh_secret_key == REFRESH_SECRET_KEY
+    assert config.email_fingerprint_key == EMAIL_FINGERPRINT_KEY
+
+
+def test_auth_config_takes_token_claims_from_settings() -> None:
+    config = build_auth_config(make_settings(jwt_issuer=ISSUER, jwt_audience=AUDIENCE))
+
+    assert config.issuer == ISSUER
+    assert config.audience == AUDIENCE
+
+
+def test_auth_config_converts_lifetimes_to_their_units() -> None:
+    settings = make_settings(
+        access_token_expire_minutes=ACCESS_TOKEN_MINUTES,
+        session_idle_days=SESSION_IDLE_DAYS,
+        session_max_days=SESSION_MAX_DAYS,
+        refresh_token_reuse_grace_seconds=REUSE_GRACE_SECONDS,
+    )
+
+    config = build_auth_config(settings)
+
+    assert config.access_token_ttl == timedelta(minutes=ACCESS_TOKEN_MINUTES)
+    assert config.session_idle_ttl == timedelta(days=SESSION_IDLE_DAYS)
+    assert config.session_max_ttl == timedelta(days=SESSION_MAX_DAYS)
+    assert config.refresh_reuse_grace == timedelta(seconds=REUSE_GRACE_SECONDS)
+
+
+@pytest.mark.parametrize("key_name", KEYS)
+def test_short_key_is_rejected(key_name: str) -> None:
+    settings = make_settings(**{key_name: SHORT_KEY})
+
+    with pytest.raises(ValueError, match=key_name):
+        build_auth_config(settings)
+
+
+def test_repeated_key_is_rejected() -> None:
+    settings = make_settings(refresh_hmac_key=ACCESS_KEY)
+
+    with pytest.raises(ValueError, match="refresh_hmac_key must differ from secret_key"):
+        build_auth_config(settings)
+
+
+def test_idle_lifetime_longer_than_max_is_rejected() -> None:
+    settings = make_settings(session_idle_days=SESSION_MAX_DAYS, session_max_days=SESSION_IDLE_DAYS)
+
+    with pytest.raises(ValueError, match="session_idle_ttl must not exceed session_max_ttl"):
+        build_auth_config(settings)
+
+
+async def test_password_hasher_takes_its_limits_from_settings() -> None:
+    settings = make_settings(
+        password_hash_concurrency=SINGLE_WORKER, password_hash_max_queue=NO_QUEUE
+    )
+    password_hasher = create_password_hasher(settings)
+
+    try:
+        # One worker and no queue: the second of two hashes started together has no room
+        first, second = await asyncio.gather(
+            password_hasher.hash(PASSWORD), password_hasher.hash(PASSWORD), return_exceptions=True
+        )
+    finally:
+        password_hasher.shutdown()
+
+    assert isinstance(first, str)
+    assert isinstance(second, AuthServiceBusy)

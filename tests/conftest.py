@@ -13,7 +13,11 @@ TEST_ENV = {
     "POSTGRES_SERVER": "localhost",
     "POSTGRES_PORT": "5432",
     "POSTGRES_DB": "test_db",
-    "SECRET_KEY": "test-secret-key",
+    # sessionwarden accepts only keys of 32 characters or more, no two alike
+    "SECRET_KEY": "test-access-token-key-0123456789abcdef",
+    "REFRESH_HMAC_KEY": "test-refresh-hmac-key-0123456789abcdef",
+    "REFRESH_SECRET_KEY": "test-refresh-secret-key-0123456789abcdef",
+    "EMAIL_FINGERPRINT_KEY": "test-email-fingerprint-key-0123456789abcdef",
     "DEBUG": "false",
 }
 
