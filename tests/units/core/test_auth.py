@@ -1,10 +1,18 @@
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from sessionwarden import AuthServiceBusy
+from pytest_mock import MockerFixture
+from sessionwarden import Argon2Hasher, AuthServiceBusy, PasswordTooShort
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import build_auth_config, create_password_hasher
+from app.core.auth import (
+    MIN_PASSWORD_LENGTH,
+    build_auth,
+    build_auth_config,
+    create_password_hasher,
+)
 from app.core.config import Settings
 
 ACCESS_KEY = "unit-access-token-key-0123456789abcdef"
@@ -28,6 +36,7 @@ SESSION_MAX_DAYS = 14
 REUSE_GRACE_SECONDS = 10
 
 PASSWORD = "correct horse battery staple"
+HASHED_PASSWORD = "not-a-real-hash"
 SINGLE_WORKER = 1
 NO_QUEUE = 0
 
@@ -66,6 +75,11 @@ class TestBuildAuthConfig:
         assert config.session_idle_ttl == timedelta(days=SESSION_IDLE_DAYS)
         assert config.session_max_ttl == timedelta(days=SESSION_MAX_DAYS)
         assert config.refresh_reuse_grace == timedelta(seconds=REUSE_GRACE_SECONDS)
+
+    def test_build_auth_config_returns_min_password_length_of_app(self) -> None:
+        config = build_auth_config(make_settings())
+
+        assert config.min_password_length == MIN_PASSWORD_LENGTH
 
     @pytest.mark.parametrize("key_name", KEYS)
     def test_build_auth_config_short_key_raises_value_error(self, key_name: str) -> None:
@@ -110,3 +124,42 @@ class TestCreatePasswordHasher:
 
         assert isinstance(first, str)
         assert isinstance(second, AuthServiceBusy)
+
+
+class TestBuildAuth:
+    @pytest.fixture
+    def password_hasher_mock(self, mocker: MockerFixture) -> Argon2Hasher:
+        return mocker.AsyncMock(spec=Argon2Hasher)
+
+    async def test_build_auth_returns_service_with_given_password_hasher(
+        self, password_hasher_mock: Argon2Hasher
+    ) -> None:
+        password_hasher_mock.hash.return_value = HASHED_PASSWORD
+        config = build_auth_config(make_settings())
+
+        auth_service = build_auth(
+            AsyncSession(expire_on_commit=False),
+            config=config,
+            password_hasher=password_hasher_mock,
+        )
+
+        assert await auth_service.hash_new_password(PASSWORD) == HASHED_PASSWORD
+
+    async def test_build_auth_returns_service_with_given_config(
+        self, password_hasher_mock: Argon2Hasher
+    ) -> None:
+        min_password_length = len(PASSWORD) + 1
+        config = replace(
+            build_auth_config(make_settings()), min_password_length=min_password_length
+        )
+
+        auth_service = build_auth(
+            AsyncSession(expire_on_commit=False),
+            config=config,
+            password_hasher=password_hasher_mock,
+        )
+
+        with pytest.raises(PasswordTooShort) as exc_info:
+            await auth_service.hash_new_password(PASSWORD)
+
+        assert exc_info.value.min_length == min_password_length

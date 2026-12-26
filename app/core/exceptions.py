@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -23,11 +24,22 @@ class AppException(Exception):
         message: str | None = None,
         *,
         code: ErrorCode | None = None,
+        loc: tuple[str | int, ...] | None = None,
         errors: list[FieldError] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
+        if loc is not None and errors is not None:
+            raise TypeError("loc and errors cannot be provided together")
+
         self.message = self.default_message if message is None else message
         self.code = self.default_code if code is None else code
-        self.errors = list(errors or [])
+        self.headers = dict(headers) if headers is not None else None
+        # loc is relative to the request body: the handler adds the "body" prefix
+        self.errors = (
+            [FieldError(loc=loc, code=self.code, detail=self.message)]
+            if loc is not None
+            else list(errors or [])
+        )
         super().__init__(self.message)
 
 
@@ -53,3 +65,9 @@ class ValidationException(AppException):
     status_code = 422
     default_code = ErrorCode.VALIDATION_FAILED
     default_message = REQUEST_VALIDATION_FAILED_MESSAGE
+
+
+class ServiceUnavailableException(AppException):
+    status_code = 503
+    default_code = ErrorCode.UNAVAILABLE
+    default_message = "Service temporarily unavailable"

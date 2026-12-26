@@ -28,7 +28,8 @@ class Base(DeclarativeBase):
 
 def create_engine(settings: Settings) -> AsyncEngine:
     # pre_ping replaces connections the server has dropped (e.g. after a Postgres restart)
-    return create_async_engine(settings.database_url, pool_pre_ping=True)
+    # hide_parameters keeps emails and password hashes out of error texts, which end up in logs
+    return create_async_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

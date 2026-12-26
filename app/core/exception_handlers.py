@@ -5,17 +5,23 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sessionwarden import AuthServiceBusy
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 
 from app.core.config import get_settings
 from app.core.error_codes import ErrorCode
-from app.core.exceptions import REQUEST_VALIDATION_FAILED_MESSAGE, AppException
+from app.core.exceptions import (
+    REQUEST_VALIDATION_FAILED_MESSAGE,
+    AppException,
+    ServiceUnavailableException,
+)
 from app.schemas.error import ErrorItem, ErrorResponse
 
 logger = structlog.get_logger()
 
 UNIQUE_VIOLATION = "23505"
+PASSWORD_HASH_RETRY_AFTER_SECONDS = 1
 HTTP_ERROR_CODES = {
     401: ErrorCode.AUTHENTICATION_REQUIRED,
     404: ErrorCode.NOT_FOUND,
@@ -49,9 +55,22 @@ def validation_error_items(errors: Sequence[Mapping[str, Any]]) -> list[ErrorIte
 
 async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
     errors = [
-        ErrorItem(loc=list(error.loc), code=error.code, detail=error.detail) for error in exc.errors
+        ErrorItem(loc=["body", *error.loc], code=error.code, detail=error.detail)
+        for error in exc.errors
     ]
-    return build_error_response(exc.status_code, exc.code, exc.message, errors=errors or None)
+    return build_error_response(
+        exc.status_code, exc.code, exc.message, errors=errors or None, headers=exc.headers
+    )
+
+
+async def password_hash_queue_full_handler(request: Request, exc: AuthServiceBusy) -> JSONResponse:
+    logger.warning("password_hash_queue_full", pending_count=exc.pending_count)
+    return await app_exception_handler(
+        request,
+        ServiceUnavailableException(
+            headers={"Retry-After": str(PASSWORD_HASH_RETRY_AFTER_SECONDS)}
+        ),
+    )
 
 
 async def request_validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -94,6 +113,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 def register_exception_handlers(app: FastAPI) -> None:
     # Starlette types every handler as (Request, Exception); ours narrow the exception type.
     app.add_exception_handler(AppException, app_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(AuthServiceBusy, password_hash_queue_full_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, request_validation_handler)  # type: ignore[arg-type]
     app.add_exception_handler(HTTPException, http_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(IntegrityError, integrity_error_handler)  # type: ignore[arg-type]

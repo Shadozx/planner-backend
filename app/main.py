@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.v1 import health
+from app.api.v1 import auth, health
 from app.core.auth import build_auth_config, create_password_hasher
 from app.core.config import get_settings
 from app.core.database import create_engine, create_session_factory
@@ -40,3 +40,4 @@ app = FastAPI(title="Planner API", lifespan=lifespan)
 
 register_exception_handlers(app)
 app.include_router(health.router)
+app.include_router(auth.router, prefix="/api/v1")

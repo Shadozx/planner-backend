@@ -2,16 +2,26 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from pydantic import BaseModel
+from sessionwarden import AuthServiceBusy
 
 from app.core.config import get_settings
 from app.core.error_codes import ErrorCode
-from app.core.exception_handlers import register_exception_handlers
-from app.core.exceptions import FieldError, NotFoundException, ValidationException
+from app.core.exception_handlers import (
+    PASSWORD_HASH_RETRY_AFTER_SECONDS,
+    register_exception_handlers,
+)
+from app.core.exceptions import (
+    FieldError,
+    NotFoundException,
+    ServiceUnavailableException,
+    ValidationException,
+)
 
 PROBLEM_JSON = "application/problem+json"
 NOT_FOUND_MESSAGE = "Task not found"
-FIELD_ERROR = FieldError(loc=("body", "title"), code="too_short", detail="Title is too short")
+FIELD_ERROR = FieldError(loc=("title",), code="too_short", detail="Title is too short")
 UNHANDLED_MESSAGE = "secret internals"
+PENDING_HASH_COUNT = 22
 
 
 class TitlePayload(BaseModel):
@@ -34,6 +44,10 @@ def app() -> FastAPI:
 
     @app.post("/validate-body")
     async def validate_body(payload: TitlePayload) -> None: ...
+
+    @app.get("/raise-auth-service-busy")
+    async def raise_auth_service_busy() -> None:
+        raise AuthServiceBusy(PENDING_HASH_COUNT)
 
     @app.get("/raise-unhandled")
     async def raise_unhandled() -> None:
@@ -61,8 +75,28 @@ class TestAppExceptionHandler:
 
         assert response.status_code == 422
         assert response.json()["errors"] == [
-            {"loc": list(FIELD_ERROR.loc), "code": FIELD_ERROR.code, "detail": FIELD_ERROR.detail}
+            {
+                "loc": ["body", *FIELD_ERROR.loc],
+                "code": FIELD_ERROR.code,
+                "detail": FIELD_ERROR.detail,
+            }
         ]
+
+
+class TestPasswordHashQueueFullHandler:
+    async def test_password_hash_queue_full_handler_returns_unavailable_with_retry_after(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/raise-auth-service-busy")
+
+        assert response.status_code == 503
+        assert response.headers["content-type"] == PROBLEM_JSON
+        assert response.headers["Retry-After"] == str(PASSWORD_HASH_RETRY_AFTER_SECONDS)
+        assert response.json() == {
+            "status": 503,
+            "code": ErrorCode.UNAVAILABLE,
+            "detail": ServiceUnavailableException.default_message,
+        }
 
 
 class TestRequestValidationHandler:

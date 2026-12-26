@@ -1,19 +1,26 @@
+from collections.abc import AsyncIterator
+
 import pytest
+from pytest_mock import MockerFixture
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    Connection,
     ForeignKey,
     Integer,
     MetaData,
     String,
     Table,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import InvalidRequestError
+from sqlalchemy.exc import DBAPIError, InvalidRequestError
+from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-from app.core.database import NAMING_CONVENTION, Base
+from app.core.config import get_settings
+from app.core.database import NAMING_CONVENTION, Base, create_engine
 
 POSTGRES = postgresql.dialect()
 PRIORITY_CHECK = "priority >= 0"
@@ -23,6 +30,9 @@ FOREIGN_KEY_NAME = "fk_tasks_user_id_users"
 UNIQUE_NAME = "uq_tasks_user_id_title"
 CHECK_NAME = "ck_tasks_priority_non_negative"
 INDEX_NAME = "ix_tasks_title"
+
+EMAIL = "new.user@example.com"
+DRIVER_ERROR_MESSAGE = "statement failed"
 
 
 @pytest.fixture
@@ -88,3 +98,29 @@ class TestNamingConvention:
     ) -> None:
         with pytest.raises(InvalidRequestError, match="constraint is explicitly named"):
             Table("tasks", metadata, Column("priority", Integer), CheckConstraint(PRIORITY_CHECK))
+
+
+class TestCreateEngine:
+    @pytest.fixture
+    async def engine(self) -> AsyncIterator[AsyncEngine]:
+        engine = create_engine(get_settings())
+        yield engine
+        await engine.dispose()
+
+    async def test_create_engine_failed_statement_hides_parameters(
+        self, engine: AsyncEngine, mocker: MockerFixture
+    ) -> None:
+        # A stand-in for the driver's connection: the statement fails without a database, and
+        # the text of the error is still built by SQLAlchemy from the settings of the engine
+        driver_connection = mocker.Mock()
+        # Otherwise the error counts as a lost connection, and the pool is invalidated
+        driver_connection._connection.is_closed.return_value = False
+        driver_connection.cursor.return_value.execute.side_effect = engine.dialect.dbapi.Error(
+            DRIVER_ERROR_MESSAGE
+        )
+        connection = Connection(engine.sync_engine, connection=driver_connection)
+
+        with pytest.raises(DBAPIError, match=DRIVER_ERROR_MESSAGE) as exc_info:
+            connection.execute(text("SELECT :email"), {"email": EMAIL})
+
+        assert EMAIL not in str(exc_info.value)

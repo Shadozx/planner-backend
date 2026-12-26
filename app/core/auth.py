@@ -1,10 +1,23 @@
-"""The sessionwarden setup of the app: its config and its password hasher."""
+"""The sessionwarden setup of the app: its config, its password hasher and the service per request.
 
+Not re-exported from app.core: it imports the models, which import app.core themselves.
+"""
+
+import uuid
 from datetime import timedelta
 
-from sessionwarden import Argon2Hasher, AuthConfig
+from sessionwarden import MIN_PASSWORD_LENGTH_FLOOR, Argon2Hasher, AuthConfig, AuthService
+from sessionwarden.sqlalchemy import build_auth_service
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import utc_now
 from app.core.config import Settings
+from app.models import User, UserSession
+
+# No mandatory character classes; the floor the library allows
+MIN_PASSWORD_LENGTH = MIN_PASSWORD_LENGTH_FLOOR
+
+AppAuthService = AuthService[User, UserSession, uuid.UUID]
 
 
 def build_auth_config(settings: Settings) -> AuthConfig:
@@ -21,6 +34,7 @@ def build_auth_config(settings: Settings) -> AuthConfig:
         session_idle_ttl=timedelta(days=settings.session_idle_days),
         session_max_ttl=timedelta(days=settings.session_max_days),
         refresh_reuse_grace=timedelta(seconds=settings.refresh_token_reuse_grace_seconds),
+        min_password_length=MIN_PASSWORD_LENGTH,
     )
 
 
@@ -29,4 +43,19 @@ def create_password_hasher(settings: Settings) -> Argon2Hasher:
     return Argon2Hasher(
         concurrency=settings.password_hash_concurrency,
         max_queue=settings.password_hash_max_queue,
+    )
+
+
+def build_auth(
+    session: AsyncSession, *, config: AuthConfig, password_hasher: Argon2Hasher
+) -> AppAuthService:
+    """The auth service of one request, working in that request's database session."""
+
+    return build_auth_service(
+        session,
+        user_model=User,
+        session_model=UserSession,
+        config=config,
+        password_hasher=password_hasher,
+        clock=utc_now,
     )
