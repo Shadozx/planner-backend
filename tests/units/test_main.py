@@ -1,4 +1,7 @@
+import json
+
 import pytest
+import structlog
 from fastapi import FastAPI
 from sessionwarden import Argon2Hasher, AuthConfig
 
@@ -8,6 +11,7 @@ from app.main import lifespan
 PASSWORD = "correct horse battery staple"
 WEAK_KEY_NAME = "REFRESH_HMAC_KEY"
 WEAK_KEY = "too-short"
+EVENT = "task_created"
 
 
 class TestLifespan:
@@ -15,6 +19,14 @@ class TestLifespan:
         async with lifespan(app):
             assert isinstance(app.state.auth_config, AuthConfig)
             assert isinstance(app.state.password_hasher, Argon2Hasher)
+
+    async def test_lifespan_sets_logging_up(
+        self, app: FastAPI, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        async with lifespan(app):
+            structlog.get_logger().info(EVENT)
+
+        assert json.loads(capsys.readouterr().err)["event"] == EVENT
 
     async def test_lifespan_exit_shuts_password_hasher_down(self, app: FastAPI) -> None:
         async with lifespan(app):

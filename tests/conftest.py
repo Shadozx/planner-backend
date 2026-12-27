@@ -1,6 +1,8 @@
+import logging
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+import structlog
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -30,6 +32,21 @@ def test_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_logging() -> Iterator[None]:
+    # setup_logging changes the whole process, and every test that runs the lifespan calls it
+    root_logger = logging.getLogger()
+    level = root_logger.level
+    yield
+    # Only our handler is removed. The full list is not restored: pytest adds and removes its own
+    # handlers in every phase of a test, so a saved list would bring back the outdated ones
+    for handler in root_logger.handlers.copy():
+        if isinstance(handler.formatter, structlog.stdlib.ProcessorFormatter):
+            root_logger.removeHandler(handler)
+    root_logger.setLevel(level)
+    structlog.reset_defaults()
 
 
 @pytest.fixture

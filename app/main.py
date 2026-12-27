@@ -8,12 +8,14 @@ from app.core.auth import build_auth_config, create_password_hasher
 from app.core.config import get_settings
 from app.core.database import create_engine, create_session_factory
 from app.core.exception_handlers import register_exception_handlers
+from app.core.logging_config import setup_logging
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Settings are read at startup, not at import, so importing this module needs no .env
     settings = get_settings()
+    setup_logging(settings)
     # Built first: a weak or repeated key stops the start before anything is opened
     app.state.auth_config = build_auth_config(settings)
 
